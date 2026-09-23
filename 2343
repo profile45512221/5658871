@@ -60,7 +60,7 @@ validate_installer_key() {
     local year month day
 
     
-    if [[ ! "$key" =~ ^[0-9]{16}$ ]]; then
+    if [[ ! "$key" =~ ^[0-9]{15,16}$ ]]; then
         echo -e "${RED}ERROR: Invalid or Bad Request.${NC}"
         exit 1
     fi
