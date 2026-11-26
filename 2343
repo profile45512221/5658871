@@ -22,7 +22,7 @@ if [ -z "$BASH_VERSION" ]; then
 fi
 
 clear
-_version="4.0"
+_version="5.0"
 _oscam_url="https://friendsforroland.github.io/oscam"
 _config_url="https://raw.githubusercontent.com/profile45512221/os/refs/heads/main"
 _channel_url="https://api.github.com/repos/ciefp/ciefpsettings-enigma2-zipped/contents/"
@@ -209,21 +209,34 @@ detect_package_manager() {
 # Detect if newer distro requiring alternate config
 detect_conf_variant() {
     _use_conf2=false
+    _is_openatv81=false
+
     if [ "$_my_distribution" = "openATV" ]; then
-        _atv_ver=$(cat /etc/issue | grep -i "openatv" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+        _atv_ver=$(grep -i "openatv" /etc/issue |
+            grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' |
+            head -n 1)
+
         if [ -n "$_atv_ver" ]; then
             _atv_major=$(echo "$_atv_ver" | cut -d. -f1)
             _atv_minor=$(echo "$_atv_ver" | cut -d. -f2)
-            _atv_patch=$(echo "$_atv_ver" | cut -d. -f3)
+            _atv_patch=$(echo "$_atv_ver" | cut -s -d. -f3)
             _atv_patch=${_atv_patch:-0}
+
+            # Existing alternate config: OpenATV 7.6.1 or newer
             if [ "$_atv_major" -gt 7 ] || \
                { [ "$_atv_major" -eq 7 ] && [ "$_atv_minor" -gt 6 ]; } || \
                { [ "$_atv_major" -eq 7 ] && [ "$_atv_minor" -eq 6 ] && [ "$_atv_patch" -ge 1 ]; }; then
                 _use_conf2=true
             fi
+
+            # Extra package and full reboot for OpenATV 8.1.x
+            if [ "$_atv_major" -eq 8 ] && [ "$_atv_minor" -eq 1 ]; then
+                _is_openatv81=true
+            fi
         fi
+
     elif [ "$_my_distribution" = "OpenPLi" ]; then
-        if cat /etc/issue | grep -qi "scarthgap"; then
+        if grep -qi "scarthgap" /etc/issue; then
             _use_conf2=true
         fi
     fi
@@ -232,7 +245,19 @@ detect_conf_variant() {
 # Function to install OSCam
 install_oscam() {
     echo -e "${YELLOW}Installing OSCam...${NC}"
-    
+
+    if [ "$_is_openatv81" = true ]; then
+        echo -e "${YELLOW}OpenATV 8.1 detected: installing dmxcsa...${NC}"
+
+        if ! opkg update || ! opkg install dmxcsa; then
+            echo -e "${RED}Failed to install dmxcsa. Installation stopped.${NC}"
+            exit 1
+        fi
+
+        _reboot_required=true
+    fi
+
+
     # Install dependencies
     $_exec_cmd install libdvbcsa1 >/dev/null 2>&1
     $_exec_cmd install libpcsclite1 >/dev/null 2>&1
@@ -603,6 +628,17 @@ show_header() {
 }
 
 # Main menu
+
+finish_installation() {
+    if [ "$_reboot_required" = true ]; then
+        echo -e "${YELLOW}Installation finished. Rebooting device in 5 seconds...${NC}"
+        sync
+        sleep 5
+        reboot
+        exit $?
+    fi
+}
+
 main_menu() {
     show_header
     echo -e "${GREEN}Running on $_my_distribution - $_boxname${NC}"
@@ -633,6 +669,7 @@ main_menu() {
     case $choice in
         1)
             install_oscam
+            finish_installation
             echo ""
             echo "Press any key to continue..."
             read -n 1 -s < /dev/tty
@@ -648,6 +685,7 @@ main_menu() {
             install_oscam
             sleep 2
             install_channels
+            finish_installation
             echo ""
             echo -e "${GREEN}Installation complete! Enigma2 has been restarted.${NC}"
             exit 0
@@ -665,6 +703,9 @@ main_menu() {
 }
 
 # Initialize
+
+_reboot_required=false
+
 validate_installer_key
 first_run_init
 detect_download_tool
@@ -676,12 +717,17 @@ detect_conf_variant
 # Check if running with arguments (auto-install mode)
 if [ -n "$_my_reader_user" ]; then
     echo "Auto-install mode detected..."
+
     install_oscam
+
     if [ "$_skip_channels" = true ]; then
         echo "Skipping channel list installation (-n flag set)."
     else
         install_channels
     fi
+
+    finish_installation
+
     echo "Auto-installation completed!"
     exit 0
 else
