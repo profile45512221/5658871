@@ -361,6 +361,71 @@ EOF
     sleep 1
     /usr/bin/oscam_bin -b -c /etc/tuxbox/config > /dev/null 2>&1
 
+    if [ "$_my_distribution" = "OpenPLi" ]; then
+        echo -e "${YELLOW}Configuring OpenPLi boot startup...${NC}"
+
+        if ! command -v update-rc.d >/dev/null 2>&1; then
+            echo -e "${RED}ERROR: update-rc.d is missing.${NC}"
+            exit 1
+        fi
+
+        cat > /etc/init.d/oscam-custom << 'EOF'
+#!/bin/sh
+
+DAEMON=/usr/bin/oscam_bin
+CONFIG=/etc/tuxbox/config
+
+case "$1" in
+    start)
+        [ -x "$DAEMON" ] || exit 1
+
+        # Avoid starting another instance.
+        if pidof oscam_bin >/dev/null 2>&1; then
+            exit 0
+        fi
+
+        "$DAEMON" -b -c "$CONFIG"
+        ;;
+    stop)
+        killall oscam_bin 2>/dev/null || true
+        ;;
+    restart)
+        "$0" stop
+        sleep 2
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+EOF
+
+        chmod 755 /etc/init.d/oscam-custom
+
+        if ! update-rc.d oscam-custom defaults 90; then
+            echo -e "${RED}ERROR: Failed to register boot startup.${NC}"
+            exit 1
+        fi
+
+        # Remove the old installer cron entry.
+        if command -v crontab >/dev/null 2>&1; then
+            (
+                crontab -l 2>/dev/null |
+                    sed '\|^[[:space:]]*@reboot[[:space:]].*/usr/bin/oscam_bin|d'
+            ) | crontab -
+        fi
+
+        # Remove the old installer rc.local entry.
+        if [ -f /etc/rc.local ]; then
+            sed -i '\|/usr/bin/oscam_bin -b -c /etc/tuxbox/config|d' \
+                /etc/rc.local
+        fi
+
+        echo -e "${GREEN}OpenPLi auto-start configured via init.d.${NC}"
+    else
+
+
     # Check if cron is available, install if not
     echo -e "${YELLOW}Checking cron availability...${NC}"
     if ! command -v crontab > /dev/null 2>&1; then
@@ -411,6 +476,12 @@ EOF
             echo -e "${RED}WARNING: Could not configure auto-start. Please add manually:${NC}"
             echo -e "${YELLOW}/usr/bin/oscam_bin -b -c /etc/tuxbox/config${NC}"
         fi
+    fi
+    
+        if [ "$_my_distribution" = "OpenPLi" ]; then
+        # New init.d setup above
+    else
+        # Your existing cron and rc.local setup
     fi
 
     echo -e "${GREEN}OSCam installation completed!${NC}"
