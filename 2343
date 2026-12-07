@@ -477,11 +477,7 @@ EOF
             echo -e "${YELLOW}/usr/bin/oscam_bin -b -c /etc/tuxbox/config${NC}"
         fi
     fi
-    
-        if [ "$_my_distribution" = "OpenPLi" ]; then
-        # New init.d setup above
-    else
-        # Your existing cron and rc.local setup
+
     fi
 
     echo -e "${GREEN}OSCam installation completed!${NC}"
